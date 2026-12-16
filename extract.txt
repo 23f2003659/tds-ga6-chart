@@ -1,0 +1,25 @@
+How the values in report.json were extracted (reproducible steps for an agent)
+
+1. Open the chart page for the assignment in a signed-in browser (Playwright + Chrome) and save the rendered HTML.
+   The page embeds the chart data in a <script type="module"> as:
+     const {type,points} = {"type":"line","points":[{"label":"D01","bucket":10,"image":"data:image/png;base64,..."}, ...]}
+   "image" is a 96x33 grayscale PNG showing the exact whole-dollar revenue in a pixel font.
+   "bucket" is only the drawn height: round(revenue / 5000), used by the canvas (y = 310 - bucket*13).
+
+2. Decode every point's image and segment it into digit glyphs:
+
+   import re, json, base64, io
+   from PIL import Image
+   html = open("chart.html").read()
+   pts = json.loads(re.search(r'const \{type,points\}=(\{.*?\});\n', html, re.S).group(1))["points"]
+   for p in pts:
+       im = Image.open(io.BytesIO(base64.b64decode(p["image"].split(",", 1)[1]))).convert("L")
+       # columns with any pixel < 128 are ink; runs of ink columns are digit glyphs
+       ...
+
+3. Read the digits. Each image was enlarged 6x (nearest neighbour) and read; the font has one fixed
+   bitmap per digit (0 has a diagonal slash). Checks before publishing:
+   - Glyph consistency: all 60 glyphs reduce to exactly 10 distinct bitmaps, each read as exactly one digit (0-9).
+   - Chart consistency: round(value / 5000) equals the point's "bucket" for all 12 dates.
+
+4. Write {"assignment": <Assignment ID shown on the chart>, "values": {"D01": int, ..., "D12": int}}.
