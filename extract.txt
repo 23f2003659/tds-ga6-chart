@@ -1,25 +1,26 @@
 How the values in report.json were extracted (reproducible steps for an agent)
 
 1. Open the chart page for the assignment in a signed-in browser (Playwright + Chrome) and save the rendered HTML.
-   The page embeds the chart data in a <script type="module"> as:
-     const {type,points} = {"type":"line","points":[{"label":"D01","bucket":10,"image":"data:image/png;base64,..."}, ...]}
+   The page embeds every data point in a <script type="module">:
+     const {type,points} = {"type":"bar","points":[{"label":"D01","bucket":5,"image":"data:image/png;base64,..."}, ...]}
+   The "Week" selector only changes which 6 bars are drawn; all 12 points are in the script.
    "image" is a 96x33 grayscale PNG showing the exact whole-dollar revenue in a pixel font.
-   "bucket" is only the drawn height: round(revenue / 5000), used by the canvas (y = 310 - bucket*13).
+   "bucket" is only the drawn height: round(revenue / 5000).
 
-2. Decode every point's image and segment it into digit glyphs:
+2. Decode each image into digits by glyph matching:
 
    import re, json, base64, io
    from PIL import Image
-   html = open("chart.html").read()
-   pts = json.loads(re.search(r'const \{type,points\}=(\{.*?\});\n', html, re.S).group(1))["points"]
-   for p in pts:
-       im = Image.open(io.BytesIO(base64.b64decode(p["image"].split(",", 1)[1]))).convert("L")
-       # columns with any pixel < 128 are ink; runs of ink columns are digit glyphs
+   def glyphs(im):
+       im = im.convert("L"); W, H = im.size; px = im.load(); ink = lambda x, y: px[x, y] < 128
+       cols = [any(ink(x, y) for y in range(H)) for x in range(W)]
+       # runs of ink columns are digits; crop each run to its rows -> a tuple-of-tuples bitmap
        ...
+   The font has exactly one bitmap per digit 0-9. Build the bitmap->digit table once by reading
+   one chart's images (enlarged 6x) and checking that the 10 distinct bitmaps map one-to-one to 0-9;
+   then map every glyph of every point through the table.
 
-3. Read the digits. Each image was enlarged 6x (nearest neighbour) and read; the font has one fixed
-   bitmap per digit (0 has a diagonal slash). Checks before publishing:
-   - Glyph consistency: all 60 glyphs reduce to exactly 10 distinct bitmaps, each read as exactly one digit (0-9).
-   - Chart consistency: round(value / 5000) equals the point's "bucket" for all 12 dates.
+3. Verify: no unknown glyphs, round(value / 5000) == bucket for every point, and a visual check of the
+   enlarged images.
 
 4. Write {"assignment": <Assignment ID shown on the chart>, "values": {"D01": int, ..., "D12": int}}.
